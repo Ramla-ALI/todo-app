@@ -46,7 +46,20 @@ To start with an empty list, clear the site's localStorage in the browser's DevT
 
 ## Testing
 
-**There is no test setup yet.** The first change that needs tests should propose one before adding it. A reasonable choice is Node with Vitest and jsdom, which can load `index.html` and `script.js` and check the DOM and `localStorage`. Adding a test setup creates a `package.json` and other new files, so explain it and get agreement first. After that, record the test command here.
+End-to-end tests use **Playwright** in a real browser (Chromium). They live in `tests/`, and the config is `playwright.config.js`.
+
+```sh
+npm install                        # first time only
+npx playwright install chromium    # first time only: downloads the test browser
+npm test                           # run all tests (starts the web server for you)
+npm run test:ui                    # Playwright's visual test runner
+```
+
+- Playwright starts `http-server` on port 4173 automatically. `npm start` runs the same server by hand.
+- Each test gets a fresh browser context, so `localStorage` starts empty. To start from saved data, write `localStorage` with `page.evaluate`, then `page.reload()`.
+- Find elements the way a user would (`getByLabel`, `getByRole`). Only use CSS selectors for things with no label, such as `.confetti`.
+- Confetti pieces are removed after 5 seconds, so checks that there is *no* confetti must count once (`await locator.count()`), not use a retrying `toHaveCount(0)`.
+- CI: `.github/workflows/playwright.yml` runs the tests on every push and pull request.
 
 ## Rules for working in this repo
 
