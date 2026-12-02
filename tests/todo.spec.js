@@ -127,7 +127,7 @@ test("'All done' message appears when every task is ticked", async ({ page }) =>
   await expect(confetti(page).first()).toBeAttached();
 });
 
-test("confetti does not play when the page loads with all tasks already done", async ({ page }) => {
+test("a finished list shows 'All done' on load without confetti, and confetti plays when the user finishes it again", async ({ page }) => {
   // Save two finished tasks, then load the page fresh
   await page.evaluate(() => {
     localStorage.setItem(
@@ -145,4 +145,18 @@ test("confetti does not play when the page loads with all tasks already done", a
   // Count once, straight away. (A retrying check could wait for the app's
   // 5-second clean-up to remove the confetti and pass by accident.)
   expect(await confetti(page).count()).toBe(0);
+
+  // The "All done!" box still shows, with a real affirmation
+  await expect(celebration(page)).toBeVisible();
+  await expect(celebration(page)).toContainText("All done! 🎉");
+  const affirmation = await page.locator("#affirmation").textContent();
+  expect(AFFIRMATIONS).toContain(affirmation);
+
+  // When the user unticks and re-ticks the last task, confetti plays
+  const milkCheckbox = page.getByRole("checkbox", { name: 'Mark "Buy milk" as done' });
+  await milkCheckbox.uncheck();
+  await expect(celebration(page)).toBeHidden();
+  await milkCheckbox.check();
+  await expect(celebration(page)).toBeVisible();
+  await expect(confetti(page).first()).toBeAttached();
 });

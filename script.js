@@ -24,8 +24,10 @@ const affirmations = [
 // Remembers whether everything was done last time we counted
 let wasAllDone = false;
 
-// Counts the tasks and shows something like "2 of 5 done"
-function updateCounter() {
+// Counts the tasks and shows something like "2 of 5 done".
+// "playConfetti" is false when the page first opens, so a list that was
+// already finished shows "All done!" quietly, without confetti.
+function updateCounter(playConfetti = true) {
   const totalTasks = todoList.querySelectorAll("li").length;
   const doneTasks = todoList.querySelectorAll("input:checked").length;
 
@@ -42,7 +44,10 @@ function updateCounter() {
   if (allDone && !wasAllDone) {
     const randomIndex = Math.floor(Math.random() * affirmations.length);
     affirmationText.textContent = affirmations[randomIndex];
-    launchConfetti();
+
+    if (playConfetti) {
+      launchConfetti();
+    }
   }
 
   celebration.hidden = !allDone;
@@ -170,5 +175,5 @@ themeButton.addEventListener("click", () => {
 
 // Run once when the page opens
 loadTasks();
-updateCounter();
+updateCounter(false);
 showTheme(localStorage.getItem("theme"));
