@@ -1,8 +1,16 @@
 name: Playwright tests
 
 on:
-  push:
+  # Test every pull request, and test + deploy when code lands on main.
+  # (Pushes to other branches are tested through their pull request,
+  # so the tests don't run twice.)
   pull_request:
+  push:
+    branches: [main]
+
+# The GitHub token for this workflow can only read the repo
+permissions:
+  contents: read
 
 jobs:
   test:
@@ -32,3 +40,45 @@ jobs:
           name: playwright-report
           path: playwright-report/
           retention-days: 14
+
+  deploy:
+    # Only after the tests pass, and only for a push to main (never for a PR)
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: eu-west-2
+
+      # Upload only the three site files. Because of the filters, --delete
+      # only removes one of these three if it's gone from the repo; nothing
+      # else in the bucket is touched.
+      - name: Upload site to S3
+        env:
+          S3_BUCKET: ${{ vars.S3_BUCKET }}
+        run: |
+          aws s3 sync . "s3://$S3_BUCKET" --delete \
+            --exclude "*" \
+            --include "index.html" \
+            --include "style.css" \
+            --include "script.js"
+
+      - name: Smoke test the live site
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+        run: |
+          curl --fail --silent --show-error --location \
+            --retry 3 --retry-delay 5 \
+            --output page.html "$SITE_URL"
+          if ! grep -q "To-Do List" page.html; then
+            echo "Smoke test failed: $SITE_URL does not contain \"To-Do List\""
+            exit 1
+          fi
+          echo "Smoke test passed: $SITE_URL is serving the app"
