@@ -14,7 +14,9 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # Pinned to 24.04: ubuntu-latest is now 26.04, where our Playwright version
+    # can't install Chromium's system packages (e.g. fonts-ipafont-gothic).
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -45,16 +47,21 @@ jobs:
     # Only after the tests pass, and only for a push to main (never for a PR)
     needs: test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    # Pinned to match the test job (see the comment there).
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
+    # id-token: write lets this job get a GitHub OIDC token to sign in to AWS.
+    # A job-level block replaces the workflow-level one, so contents: read is repeated.
+    permissions:
+      id-token: write
+      contents: read
     steps:
       - uses: actions/checkout@v4
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          role-to-assume: arn:aws:iam::681842289022:role/github-actions-todo-deploy-role
           aws-region: eu-west-2
 
       # Upload only the three site files. Because of the filters, --delete
