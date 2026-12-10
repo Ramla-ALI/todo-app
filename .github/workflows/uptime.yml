@@ -1,0 +1,97 @@
+name: Uptime check
+
+on:
+  # Every hour, on the hour (UTC). Scheduled runs only happen on the default branch.
+  schedule:
+    - cron: "0 * * * *"
+  # Lets you run it by hand from the Actions tab.
+  workflow_dispatch:
+
+# Read the repo, and open/comment on/close issues. Nothing else.
+# (No id-token: this workflow doesn't talk to AWS.)
+permissions:
+  contents: read
+  issues: write
+
+# If a manual run overlaps an hourly one, let them run one after the other,
+# so two runs can't both open a "Site is down" issue at the same moment.
+concurrency:
+  group: uptime-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    # Pinned to match playwright.yml.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      # The gh CLI uses these to sign in and to know which repo to work on
+      # (there's no checkout, so it can't work that out from a local clone).
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SITE_URL: ${{ vars.SITE_URL }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      # Without this, a missing SITE_URL would look like the site being down
+      # and open a false issue.
+      - name: Make sure SITE_URL is set
+        run: |
+          if [ -z "$SITE_URL" ]; then
+            echo "The SITE_URL repository variable is not set."
+            exit 1
+          fi
+
+      # Same check as the smoke test in playwright.yml.
+      # continue-on-error lets the job carry on so the next steps can react;
+      # they read the result from steps.check.outcome.
+      - name: Check the live site
+        id: check
+        continue-on-error: true
+        run: |
+          curl --fail --silent --show-error --location \
+            --retry 3 --retry-delay 5 \
+            --output page.html "$SITE_URL"
+          if ! grep -q "To-Do List" page.html; then
+            echo "Uptime check failed: $SITE_URL does not contain \"To-Do List\""
+            exit 1
+          fi
+          echo "Uptime check passed: $SITE_URL is serving the app"
+
+      - name: Open or update the site-down issue
+        if: steps.check.outcome == 'failure'
+        run: |
+          now="$(date -u '+%Y-%m-%d %H:%M UTC')"
+          body="The uptime check for $SITE_URL failed at $now.
+
+          Run: $RUN_URL"
+
+          # Number of an open site-down issue, or empty if there isn't one.
+          issue="$(gh issue list --label site-down --state open --limit 1 --json number --jq '.[0].number // empty')"
+
+          if [ -n "$issue" ]; then
+            echo "Issue #$issue is already open; adding a comment."
+            gh issue comment "$issue" --body "$body"
+          else
+            if ! gh label list --search site-down --json name --jq '.[].name' | grep -qx site-down; then
+              gh label create site-down --color B60205 --description "The live site failed the uptime check"
+            fi
+            gh issue create --title "Site is down" --label site-down --body "$body"
+          fi
+
+      - name: Close the site-down issue
+        if: steps.check.outcome == 'success'
+        run: |
+          issue="$(gh issue list --label site-down --state open --limit 1 --json number --jq '.[0].number // empty')"
+          if [ -n "$issue" ]; then
+            echo "Site is back up; closing issue #$issue."
+            gh issue close "$issue" --comment "Site is back up"
+          else
+            echo "No open site-down issue."
+          fi
+
+      # continue-on-error would otherwise leave the run green while the site is down.
+      - name: Fail the run if the site is down
+        if: steps.check.outcome == 'failure'
+        run: |
+          echo "The site is down. See the site-down issue."
+          exit 1
